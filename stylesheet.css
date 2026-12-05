@@ -18,6 +18,10 @@
     color: #f9e2af; /* Catppuccin Yellow */
 }
 
+.vm-saved-item {
+    color: #89b4fa; /* Catppuccin Blue */
+}
+
 .vm-stopped-item {
     color: #a6adc8; /* Catppuccin Subtext */
 }

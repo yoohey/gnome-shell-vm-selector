@@ -2,39 +2,39 @@
 
 [English](README.md)
 
-トップバーから KVM（libvirt）の仮想マシンを選んで、全画面で接続する GNOME Shell 拡張です。
+トップバーから KVM（libvirt）の仮想マシンを選んで、接続する GNOME Shell 拡張です。
 
 ![トップバーから開いた VM の一覧](docs/menu.png)
 
 - トップバーに `VM 実行中の数/全部の数`（例: `VM 1/3`）を出します（5 秒ごとに更新）。
 - クリックすると、VM の一覧が出ます。
-  - **左クリック**: その VM の画面に、`virt-viewer` で接続します（全画面）。
-    - 停止中なら、起動してから接続します。
-    - 一時停止中なら、再開してから接続します。
-    - すでにその VM の窓が開いていれば、新しく開かずに、その窓を前に出します。
-  - **右クリック**: 電源の操作（一時停止・再開・シャットダウン・強制停止・起動）を出します。
+  - **実行中の VM を左クリック**: その VM の画面に、`virt-viewer` で接続します（ウィンドウで開きます。F11 で全画面）。すでにその VM の窓が開いていれば、新しく開かずに、その窓を前に出します。
+  - **実行中でない VM を左クリック**: 下に操作のボタンを出します。クリックしただけでは起動しません。
+  - **右クリック**: どの状態でも、操作のボタンを出します。
 - 一覧の最後に、Virtual Machine Manager（`virt-manager`）を開く項目があります。
 
-### 電源の操作（右クリック）
+### 電源の操作
 
-VM を右クリックすると、その下に電源のボタンが出ます（もう一度右クリックすると隠れます）。ボタンは、VM の状態によって変わります。
+VM を右クリック（実行中でなければ左クリックでも）すると、その下に電源のボタンが出ます（もう一度クリックすると隠れます）。ボタンは、VM の状態によって変わります。
 
-![実行中の 2 台の VM の電源の操作](docs/power-actions.png)
+![実行中・保存済み・停止中の VM の操作ボタン](docs/power-actions.png)
 
 | 状態 | ボタン |
 |---|---|
-| 実行中 | Pause（一時停止）、Shut down（シャットダウン）、Force off（強制停止） |
-| 一時停止中 | Resume（再開）、Force off |
-| 停止中 | Start (no screen)（画面なしで起動） |
+| 実行中 | Pause（一時停止）、Save（保存）、Shut down（シャットダウン）、Force off（強制停止） |
+| 一時停止中 | Resume and open（再開して画面を開く）、Resume (no screen)（再開だけ）、Save、Force off |
+| 停止中 | Start and open（起動して画面を開く）、Start (no screen)（画面なしで起動） |
+| 保存済み | Restore and open（復元して画面を開く）、Restore (no screen)（画面なしで復元） |
 
-- **Pause** は、VM を止めます（`virsh suspend`）。メモリに残ったままで、**Resume** で続きから動きます。
+- **Pause** は、VM を止めます（`virsh suspend`）。メモリに残ったままで、**Resume** のボタンで続きから動きます。
+- **Save** は、メモリの内容をディスクに書き出して VM を止め、ホストのメモリを解放します（`virsh managedsave`）。次に起動すると（**Restore** のボタン）、続きから動きます。書き出している間は `[saving]` と出て、操作できません。
 - **Shut down** は、ゲスト OS に電源を切るよう頼みます（`virsh shutdown`）。
 - **Force off** は、すぐに電源を切ります（`virsh destroy`）。ゲストの保存していないデータは失われます。
-- **Start (no screen)** は、窓を開かずに VM を起動します。左クリックなら、起動して画面も開きます。
+- **Start and open** は、起動して画面も開きます。**Start (no screen)** は、窓を開かずに VM を起動します。
 
 ## なぜ作ったか
 
-Wayland の GNOME では、`virt-manager` の画面に入っていても、Super キーや Alt+Tab がホスト側に取られることがあります。独立した SPICE クライアントの `virt-viewer` を全画面で使うと、キーを VM に渡しやすくなります。この拡張は、その `virt-viewer` を、トップバーから 1 クリックで開くためのものです。
+Wayland の GNOME では、`virt-manager` の画面に入っていても、Super キーや Alt+Tab がホスト側に取られることがあります。独立した SPICE クライアントの `virt-viewer` を全画面（F11）で使うと、キーを VM に渡しやすくなります。この拡張は、その `virt-viewer` を、トップバーから 1 クリックで開くためのものです。
 
 ## 動作条件
 
@@ -92,7 +92,21 @@ gnome-extensions enable vm-selector@yoohey
 | `VM !` | `libvirt` グループに入っていません（上の節）。`id -Gn` で、今のセッションのグループが分かります。 |
 | VM があるのに `VM 0/0` | 拡張は `qemu:///system` に接続します。`qemu:///session` で作った VM（GNOME Boxes など）は出ません。`virsh -c qemu:///system list --all` で確かめます。 |
 | VM をクリックしても何も起きない | `virt-viewer` が入っているか（`virt-viewer --version`）。 |
+| VM の画面を開くたびに、ショートカットの許可を聞かれる | 下の節を見てください。 |
 | それ以外 | Shell のログを見ます: `journalctl --user -b \| grep -i vm-selector`、または `journalctl -f -o cat /usr/bin/gnome-shell` を流して、再現させます。 |
+
+### 毎回「Allow inhibiting shortcuts」が出るとき
+
+`virt-viewer` は、Super キーなどを VM に渡すために、GNOME に許可を求めます。GNOME は答えをアプリごとに覚えますが、対応する `.desktop` ファイルがないアプリの答えは覚えません。`virt-viewer.desktop` がない場合は、次のように作ります（NixOS で確認しました。ほかのディストリでは確認していません）。
+
+```bash
+mkdir -p ~/.local/share/applications
+printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Virt Viewer' 'Exec=virt-viewer' \
+  'Icon=virt-viewer' 'StartupWMClass=virt-viewer' 'NoDisplay=true' \
+  > ~/.local/share/applications/virt-viewer.desktop
+```
+
+ログアウトして、ログインし直します。次に出たダイアログで **Allow** を押すと、それ以降は出ません。許可したあとも、**Super+Esc** で、ショートカットをホストに戻せます。
 
 ## しくみ
 
@@ -102,8 +116,9 @@ gnome-extensions enable vm-selector@yoohey
 |---|---|
 | VM の一覧 | `virsh -c qemu:///system list --all --name` |
 | VM の状態 | `virsh -c qemu:///system domstate 名前` |
-| 電源の操作 | `virsh -c qemu:///system start / suspend / resume / shutdown / destroy 名前` |
-| 接続 | `virt-viewer -c qemu:///system -f 名前`（起動中の VM には `-w` を足します） |
+| 保存済みの VM | `virsh -c qemu:///system list --all --with-managed-save --name` |
+| 電源の操作 | `virsh -c qemu:///system start / suspend / managedsave / resume / shutdown / destroy 名前` |
+| 接続 | `virt-viewer -c qemu:///system 名前`（起動中の VM には `-w` を足します） |
 | マネージャーを開く | `virt-manager` |
 
 問い合わせを始める前に、`libvirt`（または `libvirtd`）グループに入っているかを確かめます（`id -Gn`）。

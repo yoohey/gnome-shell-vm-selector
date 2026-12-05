@@ -59,9 +59,11 @@ async function getVmList() {
     const out = await runCapture([...VIRSH, 'list', '--all', '--name']);
     if (out === null) return null;
     const names = out.split('\n').map(s => s.trim()).filter(s => s);
+    const savedOut = await runCapture([...VIRSH, 'list', '--all', '--with-managed-save', '--name']);
+    const saved = new Set((savedOut || '').split('\n').map(s => s.trim()).filter(s => s));
     return Promise.all(names.map(async name => {
         const state = await runCapture([...VIRSH, 'domstate', name]);
-        return { name, state: (state || '').trim() };
+        return { name, state: (state || '').trim(), saved: saved.has(name) };
     }));
 }
 
@@ -70,7 +72,7 @@ function runVirsh(args) {
 }
 
 function openViewer(name, extraArgs = []) {
-    spawnDetached(['virt-viewer', '-c', 'qemu:///system', '-f', ...extraArgs, name]);
+    spawnDetached(['virt-viewer', '-c', 'qemu:///system', ...extraArgs, name]);
 }
 
 function focusExistingVmWindow(name) {
@@ -107,12 +109,12 @@ function launchOrFocusVm(name, state) {
     if (isRunning || isPaused) {
         // If paused, resume first
         if (isPaused) runVirsh(['resume', name]);
-        // If a window already exists, focus it (stays fullscreen or windowed as it was)
+        // If a window already exists, focus it (keeps its current state)
         if (focusExistingVmWindow(name)) return;
-        // Otherwise open it fullscreen
+        // Otherwise open it in a window
         openViewer(name);
     } else {
-        // If stopped, start it and connect (-w: wait until the VM is up)
+        // If stopped or saved, start it (a saved VM is restored) and connect (-w: wait until the VM is up)
         runVirsh(['start', name]);
         openViewer(name, ['-w']);
     }
@@ -141,6 +143,7 @@ class VmIndicator extends PanelMenu.Button {
         this._destroyed = false;
         this._seq = 0;
         this._timeoutIds = new Set();
+        this._saving = new Set(); // names of VMs being saved right now
         this._access = false; // set by the first check; no background virsh until we know
 
         this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 5, () => {
@@ -187,6 +190,18 @@ class VmIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(tryItem);
     }
 
+    // Managed save: write the memory to disk and stop the VM. It can take a while, so wait for it to finish.
+    // --running: the next start resumes it running, even if it was paused when saved.
+    async _save(name) {
+        this._saving.add(name);
+        this._refresh();
+        const out = await runCapture([...VIRSH, 'managedsave', name, '--running']);
+        if (this._destroyed) return;
+        this._saving.delete(name);
+        if (out === null) Main.notify('VM Selector', `Could not save "${name}".`);
+        this._refresh();
+    }
+
     async _refresh(force = false) {
         if (!this._access && !force) {
             this._showNoAccess();
@@ -209,7 +224,7 @@ class VmIndicator extends PanelMenu.Button {
             const runningCount = vms.filter(v => v.state.toLowerCase().includes('running')).length;
             this._label.set_text(`VM ${runningCount}/${vms.length}`);
 
-            const header = new PopupMenu.PopupMenuItem('Virtual machines (KVM) - left click: screen / right click: power', { reactive: false });
+            const header = new PopupMenu.PopupMenuItem('Virtual machines (KVM) - click: screen if running, actions if not / right click: actions', { reactive: false });
             header.label.style_class = 'vm-header-label';
             this.menu.addMenuItem(header);
             this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -222,12 +237,17 @@ class VmIndicator extends PanelMenu.Button {
                 const stateLower = vm.state.toLowerCase();
                 const isRunning = stateLower.includes('running');
                 const isPaused = stateLower.includes('paused');
+                const isSaving = this._saving.has(vm.name);
 
                 let icon = '○';
                 let stateText = '[stopped]';
                 let stateStyle = 'vm-stopped-item';
 
-                if (isRunning) {
+                if (isSaving) {
+                    icon = '…';
+                    stateText = '[saving]';
+                    stateStyle = 'vm-paused-item';
+                } else if (isRunning) {
                     icon = '●';
                     stateText = '[running]';
                     stateStyle = 'vm-running-item';
@@ -235,6 +255,10 @@ class VmIndicator extends PanelMenu.Button {
                     icon = '⏸';
                     stateText = '[paused]';
                     stateStyle = 'vm-paused-item';
+                } else if (vm.saved) {
+                    icon = '◐';
+                    stateText = '[saved]';
+                    stateStyle = 'vm-saved-item';
                 }
 
                 // Main item for the VM
@@ -264,14 +288,19 @@ class VmIndicator extends PanelMenu.Button {
                     subItem.actor.visible = !subItem.actor.visible;
                 };
 
-                // Helper to create a button for a power action
-                const addActionButton = (label, actionArgs) => {
+                const addButton = (label, onClick) => {
                     const btn = new St.Button({
                         label: label,
                         style_class: 'vm-subaction-btn',
                         can_focus: true,
                     });
-                    btn.connect('clicked', () => {
+                    btn.connect('clicked', onClick);
+                    subBox.add_child(btn);
+                };
+
+                // Helper to create a button for a power action
+                const addActionButton = (label, actionArgs) => {
+                    addButton(label, () => {
                         runVirsh(actionArgs);
                         const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
                             this._timeoutIds.delete(id);
@@ -280,30 +309,49 @@ class VmIndicator extends PanelMenu.Button {
                         });
                         this._timeoutIds.add(id);
                     });
-                    subBox.add_child(btn);
                 };
 
-                if (isRunning) {
+                // Button that does the same as launchOrFocusVm: start / restore / resume, then show the screen
+                const addOpenButton = (label) => addButton(label, () => {
+                    launchOrFocusVm(vm.name, stateLower);
+                    this.menu.close();
+                });
+
+                const addSaveButton = () => addButton('💾 Save', () => this._save(vm.name));
+
+                if (isSaving) {
+                    // No power actions until the save has finished
+                } else if (isRunning) {
                     addActionButton('⏸ Pause', ['suspend', vm.name]);
+                    addSaveButton();
                     addActionButton('⏹ Shut down', ['shutdown', vm.name]);
                     addActionButton('⚡ Force off', ['destroy', vm.name]);
                 } else if (isPaused) {
-                    addActionButton('▶ Resume', ['resume', vm.name]);
+                    addOpenButton('🖥 Resume and open');
+                    addActionButton('▶ Resume (no screen)', ['resume', vm.name]);
+                    addSaveButton();
                     addActionButton('⚡ Force off', ['destroy', vm.name]);
                 } else {
-                    addActionButton('▶ Start (no screen)', ['start', vm.name]);
+                    addOpenButton(vm.saved ? '🖥 Restore and open' : '🖥 Start and open');
+                    addActionButton(vm.saved ? '▶ Restore (no screen)' : '▶ Start (no screen)', ['start', vm.name]);
                 }
 
                 subItem.add_child(subBox);
 
                 // Click handling
-                // Left click: connect to the screen / focus it
-                // Right click: toggle the power sub-menu
+                // Left click: running -> connect to the screen / focus it; otherwise toggle the sub-menu,
+                //             so that a single click never starts a VM
+                // Right click: toggle the sub-menu
                 vmItem.connect('button-press-event', (actor, event) => {
                     const button = event.get_button();
                     if (button === 1) { // Left click
-                        launchOrFocusVm(vm.name, stateLower);
-                        this.menu.close();
+                        if (isSaving) return Clutter.EVENT_STOP;
+                        if (isRunning) {
+                            launchOrFocusVm(vm.name, stateLower);
+                            this.menu.close();
+                        } else {
+                            toggleSubmenu();
+                        }
                         return Clutter.EVENT_STOP;
                     } else if (button === 3) { // Right click
                         toggleSubmenu();
