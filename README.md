@@ -38,7 +38,7 @@ On GNOME with Wayland, keys such as Super and Alt+Tab can be captured by the hos
 
 ## Requirements
 
-- GNOME Shell 50 (see `shell-version` in `metadata.json`; other versions are untested)
+- GNOME Shell 50 or 51 (see `shell-version` in `metadata.json`; other versions are untested)
 - libvirt (connects to `qemu:///system`) and `virsh`
 - `virt-viewer` and `virt-manager`
 - Your user must be able to manage `qemu:///system` (usually: member of the `libvirt` group)
@@ -125,7 +125,7 @@ Before polling, the extension checks that you are in the `libvirt` (or `libvirtd
 
 ## Known limitations
 
-- Tested on NixOS (GNOME Shell 50.5) and Fedora Workstation (GNOME Shell 50.0). Commands are looked up in `PATH`, so other distributions such as Ubuntu should work too, but they are not verified.
+- Tested on NixOS (GNOME Shell 50.5 and 51.1) and Fedora Workstation (GNOME Shell 50.0). Commands are looked up in `PATH`, so other distributions such as Ubuntu should work too, but they are not verified.
 - The connection URI is fixed to `qemu:///system`.
 - The panel and menu text is English only.
 

@@ -2,6 +2,6 @@
   "name": "VM Selector",
   "uuid": "vm-selector@yoohey",
   "description": "Quick launcher for KVM virtual machines via virt-viewer",
-  "shell-version": ["50"],
-  "version": 2
+  "shell-version": ["50", "51"],
+  "version": 3
 }

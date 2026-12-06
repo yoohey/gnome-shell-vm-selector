@@ -38,7 +38,7 @@ Wayland の GNOME では、`virt-manager` の画面に入っていても、Super
 
 ## 動作条件
 
-- GNOME Shell 50（`metadata.json` の `shell-version`。ほかのバージョンでは試していません）
+- GNOME Shell 50 または 51（`metadata.json` の `shell-version`。ほかのバージョンでは試していません）
 - libvirt（`qemu:///system` に接続します）と、`virsh`
 - `virt-viewer` と `virt-manager`
 - 使うユーザーが `qemu:///system` を操作できること（ふつうは `libvirt` グループに入っていること）
@@ -125,7 +125,7 @@ printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Virt Viewer' 'Exec=virt
 
 ## 既知の制限
 
-- NixOS（GNOME Shell 50.5）と Fedora Workstation（GNOME Shell 50.0）で確認しました。コマンドは PATH から探すので、Ubuntu などでも動くはずですが、確認していません。
+- NixOS（GNOME Shell 50.5 と 51.1）と Fedora Workstation（GNOME Shell 50.0）で確認しました。コマンドは PATH から探すので、Ubuntu などでも動くはずですが、確認していません。
 - 接続先は `qemu:///system` で固定です。
 - 画面の文字は英語だけです。
 
